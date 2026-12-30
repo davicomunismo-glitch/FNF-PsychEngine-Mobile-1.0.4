@@ -23,16 +23,17 @@ class MainMenuState extends MusicBeatState
 	var leftItem:FlxSprite;
 	var rightItem:FlxSprite;
 
-	//Centered/Text options
+	// Opções principais alinhadas na esquerda (estilo Freeplay)
 	var optionShit:Array<String> = [
 		'story_mode',
 		'freeplay',
 		#if MODS_ALLOWED 'mods', #end
-		'credits'
+		'credits',
+		'options'
 	];
 
 	var leftOption:String = #if ACHIEVEMENTS_ALLOWED 'achievements' #else null #end;
-	var rightOption:String = 'options';
+	var rightOption:String = null;
 
 	var magenta:FlxSprite;
 	var camFollow:FlxObject;
@@ -63,7 +64,7 @@ class MainMenuState extends MusicBeatState
 		bg.screenCenter();
 		add(bg);
 
-		camFollow = new FlxObject(0, 0, 1, 1);
+		camFollow = new FlxObject(FlxG.width * 0.5, FlxG.height * 0.5, 1, 1);
 		add(camFollow);
 
 		magenta = new FlxSprite(-80).loadGraphic(Paths.image('menuDesat'));
@@ -81,17 +82,17 @@ class MainMenuState extends MusicBeatState
 
 		for (num => option in optionShit)
 		{
-			var item:FlxSprite = createMenuItem(option, 0, (num * 140) + 90);
-			item.y += (4 - optionShit.length) * 70; // Offsets for when you have anything other than 4 items
-			item.screenCenter(X);
+			var item:FlxSprite = createMenuItem(option, 60, (num * 160) + 280);
+			item.origin.x = 0; // Ancora o zoom na esquerda para alinhar perfeitamente
+			item.ID = num;
 		}
 
 		if (leftOption != null)
-			leftItem = createMenuItem(leftOption, 60, 490);
-		if (rightOption != null)
 		{
-			rightItem = createMenuItem(rightOption, FlxG.width - 60, 490);
-			rightItem.x -= rightItem.width;
+			leftItem = createMenuItem(leftOption, FlxG.width - 210, 35);
+			leftItem.scale.set(0.65, 0.65);
+			leftItem.updateHitbox();
+			leftItem.ID = -1;
 		}
 
 		var psychVer:FlxText = new FlxText(12, FlxG.height - 44, 0, "Psych Engine v" + psychEngineVersion, 12);
@@ -105,7 +106,6 @@ class MainMenuState extends MusicBeatState
 		changeItem();
 
 		#if ACHIEVEMENTS_ALLOWED
-		// Unlocks "Freaky on a Friday Night" achievement if it's a Friday and between 18:00 PM and 23:59 PM
 		var leDate = Date.now();
 		if (leDate.getDay() == 5 && leDate.getHours() >= 18)
 			Achievements.unlock('friday_night_play');
@@ -144,8 +144,8 @@ class MainMenuState extends MusicBeatState
 	}
 
 	var selectedSomethin:Bool = false;
-
 	var timeNotMoving:Float = 0;
+
 	override function update(elapsed:Float)
 	{
 		if (FlxG.sound.music.volume < 0.8)
@@ -153,6 +153,29 @@ class MainMenuState extends MusicBeatState
 
 		if (!selectedSomethin)
 		{
+			// Efeito estilo Freeplay: sobe/desce suavemente, aumenta o selecionado e diminui os outros
+			var lerpVal:Float = Math.exp(-elapsed * 9.6);
+			for (item in menuItems)
+			{
+				if (item.ID >= 0)
+				{
+					var diff:Int = item.ID - curSelected;
+					var isSelected:Bool = (curColumn == CENTER && item.ID == curSelected);
+
+					var targetY:Float = (FlxG.height * 0.5) - (item.frameHeight * 0.5) + (diff * 155);
+					var targetX:Float = isSelected ? 85 : 50;
+					var targetScale:Float = isSelected ? 1.0 : 0.72;
+					var targetAlpha:Float = isSelected ? 1.0 : 0.55;
+
+					item.y = FlxMath.lerp(targetY, item.y, lerpVal);
+					item.x = FlxMath.lerp(targetX, item.x, lerpVal);
+
+					var newScale:Float = FlxMath.lerp(targetScale, item.scale.x, lerpVal);
+					item.scale.set(newScale, newScale);
+					item.alpha = FlxMath.lerp(targetAlpha, item.alpha, lerpVal);
+				}
+			}
+
 			if (controls.UI_UP_P)
 				changeItem(-1);
 
@@ -160,22 +183,13 @@ class MainMenuState extends MusicBeatState
 				changeItem(1);
 
 			var allowMouse:Bool = allowMouse;
-			if (allowMouse && ((FlxG.mouse.deltaScreenX != 0 && FlxG.mouse.deltaScreenY != 0) || FlxG.mouse.justPressed)) //FlxG.mouse.deltaScreenX/Y checks is more accurate than FlxG.mouse.justMoved
+			if (allowMouse && ((FlxG.mouse.deltaScreenX != 0 && FlxG.mouse.deltaScreenY != 0) || FlxG.mouse.justPressed))
 			{
 				allowMouse = false;
 				FlxG.mouse.visible = true;
 				timeNotMoving = 0;
 
-				var selectedItem:FlxSprite;
-				switch(curColumn)
-				{
-					case CENTER:
-						selectedItem = menuItems.members[curSelected];
-					case LEFT:
-						selectedItem = leftItem;
-					case RIGHT:
-						selectedItem = rightItem;
-				}
+				var selectedItem:FlxSprite = (curColumn == LEFT) ? leftItem : menuItems.members[curSelected];
 
 				if(leftItem != null && FlxG.mouse.overlaps(leftItem))
 				{
@@ -183,15 +197,6 @@ class MainMenuState extends MusicBeatState
 					if(selectedItem != leftItem)
 					{
 						curColumn = LEFT;
-						changeItem();
-					}
-				}
-				else if(rightItem != null && FlxG.mouse.overlaps(rightItem))
-				{
-					allowMouse = true;
-					if(selectedItem != rightItem)
-					{
-						curColumn = RIGHT;
 						changeItem();
 					}
 				}
@@ -228,33 +233,15 @@ class MainMenuState extends MusicBeatState
 				if(timeNotMoving > 2) FlxG.mouse.visible = false;
 			}
 
-			switch(curColumn)
+			if (curColumn == CENTER && controls.UI_RIGHT_P && leftOption != null)
 			{
-				case CENTER:
-					if(controls.UI_LEFT_P && leftOption != null)
-					{
-						curColumn = LEFT;
-						changeItem();
-					}
-					else if(controls.UI_RIGHT_P && rightOption != null)
-					{
-						curColumn = RIGHT;
-						changeItem();
-					}
-
-				case LEFT:
-					if(controls.UI_RIGHT_P)
-					{
-						curColumn = CENTER;
-						changeItem();
-					}
-
-				case RIGHT:
-					if(controls.UI_LEFT_P)
-					{
-						curColumn = CENTER;
-						changeItem();
-					}
+				curColumn = LEFT;
+				changeItem();
+			}
+			else if (curColumn == LEFT && controls.UI_LEFT_P)
+			{
+				curColumn = CENTER;
+				changeItem();
 			}
 
 			if (controls.BACK)
@@ -265,7 +252,7 @@ class MainMenuState extends MusicBeatState
 				MusicBeatState.switchState(new TitleState());
 			}
 
-			if (controls.ACCEPT || (FlxG.mouse.overlaps(menuItems, FlxG.camera) && FlxG.mouse.justPressed && allowMouse))
+			if (controls.ACCEPT || (FlxG.mouse.overlaps(menuItems) && FlxG.mouse.justPressed && allowMouse))
 			{
 				FlxG.sound.play(Paths.sound('confirmMenu'));
 				selectedSomethin = true;
@@ -276,19 +263,15 @@ class MainMenuState extends MusicBeatState
 
 				var item:FlxSprite;
 				var option:String;
-				switch(curColumn)
+				if (curColumn == LEFT)
 				{
-					case CENTER:
-						option = optionShit[curSelected];
-						item = menuItems.members[curSelected];
-
-					case LEFT:
-						option = leftOption;
-						item = leftItem;
-
-					case RIGHT:
-						option = rightOption;
-						item = rightItem;
+					option = leftOption;
+					item = leftItem;
+				}
+				else
+				{
+					option = optionShit[curSelected];
+					item = menuItems.members[curSelected];
 				}
 
 				FlxFlicker.flicker(item, 1, 0.06, false, false, function(flick:FlxFlicker)
@@ -321,10 +304,6 @@ class MainMenuState extends MusicBeatState
 								PlayState.SONG.splashSkin = null;
 								PlayState.stageUI = 'normal';
 							}
-						case 'donate':
-							CoolUtil.browserLoad('https://ninja-muffin24.itch.io/funkin');
-							selectedSomethin = false;
-							item.visible = true;
 						default:
 							trace('Menu Item ${option} doesn\'t do anything');
 							selectedSomethin = false;
@@ -363,18 +342,9 @@ class MainMenuState extends MusicBeatState
 			item.centerOffsets();
 		}
 
-		var selectedItem:FlxSprite;
-		switch(curColumn)
-		{
-			case CENTER:
-				selectedItem = menuItems.members[curSelected];
-			case LEFT:
-				selectedItem = leftItem;
-			case RIGHT:
-				selectedItem = rightItem;
-		}
+		var selectedItem:FlxSprite = (curColumn == LEFT) ? leftItem : menuItems.members[curSelected];
 		selectedItem.animation.play('selected');
 		selectedItem.centerOffsets();
-		camFollow.y = selectedItem.getGraphicMidpoint().y;
+		camFollow.y = FlxG.height * 0.5;
 	}
 }
